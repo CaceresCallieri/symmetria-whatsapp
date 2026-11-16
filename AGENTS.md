@@ -128,6 +128,11 @@ rewriter, the channel names the preloads have to inline, and the image caps and
 decoding rules that guard what the main process will accept. See `test/` for
 the current set.
 
+For changes to account startup, recovery or shell state, run `npm test` and
+`npm run verify:loading`. Use a disposable profile for `verify:loading`; it
+stalls and reloads account pages. Run `verify:keyboard` before this check.
+See `docs/PRD.md` §"Startup diagnostics and recovery" for the scope and limits.
+
 `spike/surfingkeys-electron` is a lower-level harness for when the question is
 whether the extension works in Electron at all, rather than whether this app
 wired it up correctly; run it with

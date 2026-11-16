@@ -21,6 +21,7 @@ const { registerNotificationBridge } = require('./notifications')
 const { bindAccountShortcuts, MAX_DIGIT_SHORTCUTS } = require('./shortcuts')
 const { isExtensionBuilt } = require('./extensions')
 const { SIDEBAR_WIDTH } = require('./layout')
+const { installDiagnostics } = require('./diagnostics')
 
 const RENDERER_HTML = path.resolve(__dirname, '../renderer/index.html')
 const SHELL_PRELOAD = path.resolve(__dirname, '../preload/shell.js')
@@ -38,6 +39,9 @@ app.setName('symmetria-whatsapp')
 if (!app.requestSingleInstanceLock()) {
   app.exit(0)
 }
+
+const logPath = installDiagnostics(path.join(app.getPath('userData'), 'logs'))
+console.info(`[startup] Electron ${process.versions.electron}, diagnostics: ${logPath}`)
 
 let mainWindow = null
 let accountViews = null
@@ -70,8 +74,7 @@ function activate(accountId) {
   // placeholder, leaving an apparently empty app.
   if (!accountId || !accountViews) return
 
-  accountViews.show(accountId)
-  sendToShell(channels.ACTIVE_ACCOUNT, accountId)
+  if (accountViews.show(accountId)) sendToShell(channels.ACTIVE_ACCOUNT, accountId)
 }
 
 function selectIndex(index) {
@@ -114,6 +117,7 @@ async function createWindow() {
   })
 
   mainWindow.on('closed', () => {
+    accountViews?.destroy()
     mainWindow = null
     accountViews = null
   })
@@ -124,7 +128,7 @@ async function createWindow() {
   accountViews = new AccountViews(
     mainWindow,
     (download) => sendToShell(channels.DOWNLOAD, download),
-    (status) => sendToShell(channels.DOWNLOAD, { ...status, state: 'status' })
+    (accountId, state) => sendToShell(channels.ACCOUNT_STATE_CHANGED, accountId, state)
   )
 
   // The account views are absolutely positioned, so every resize has to
@@ -137,13 +141,9 @@ async function createWindow() {
     onCycle: cycle,
   })
 
-  // Accounts load one after another rather than all at once. Several WhatsApp
-  // Web instances booting in parallel compete for the same CPU, and the first
-  // account -- the one the user is about to look at -- gets there later.
-  //
-  // One account failing must not abort the loop: without this guard a single
-  // rejected load left every later account uncreated and the sidebar stuck on
-  // "Loading accounts…" forever.
+  // Create views in order, but never wait for their network loads. Waiting for
+  // loadURL here left the laptop on "Loading accounts…" for 39 hours when the
+  // first navigation stalled before committing. Each view now owns its timeout.
   for (const account of accounts) {
     if (!windowIsUsable()) return
     try {
@@ -152,12 +152,13 @@ async function createWindow() {
         onSelectIndex: selectIndex,
         onCycle: cycle,
       })
+      // Select the first available view immediately. Preserve a later account
+      // selection while the remaining views finish their setup.
+      if (!accountViews.activeAccountId) activate(account.id)
     } catch (error) {
       console.error(`[startup] could not create the view for ${account.id}: ${error.message}`)
     }
   }
-
-  if (accounts.length > 0) activate(accounts[0].id)
 }
 
 app.whenReady().then(async () => {
@@ -193,12 +194,15 @@ app.whenReady().then(async () => {
     // Each account's configured picture is read from disk and sent as a data
     // URL, never as the path. See src/main/accountAvatars.js.
     accounts: accountsWithAvatars(accounts),
+    activeAccountId: accountViews?.activeAccountId ?? null,
+    accountStates: Object.fromEntries(accounts.map(({ id }) => [id, accountViews?.stateFor(id)])),
     sidebarWidth: SIDEBAR_WIDTH,
     maxDigitShortcuts: MAX_DIGIT_SHORTCUTS,
     keyboardNavigationAvailable: isExtensionBuilt(),
   }))
 
   ipcMain.on(channels.SELECT_ACCOUNT, (_event, accountId) => activate(accountId))
+  ipcMain.on(channels.RETRY_ACCOUNT, (_event, accountId) => accountViews?.retry(accountId))
 
   await createWindow()
 }).catch((error) => {

@@ -15,6 +15,8 @@ const channels = {
   SHELL_STATE: 'symmetria:shell-state',
   SELECT_ACCOUNT: 'symmetria:select-account',
   ACTIVE_ACCOUNT: 'symmetria:active-account',
+  ACCOUNT_STATE_CHANGED: 'symmetria:account-state-changed',
+  RETRY_ACCOUNT: 'symmetria:retry-account',
   UNREAD_CHANGED: 'symmetria:unread-changed',
   ACCOUNT_AVATAR_CHANGED: 'symmetria:account-avatar-changed',
   DOWNLOAD: 'symmetria:download',
@@ -24,6 +26,10 @@ contextBridge.exposeInMainWorld('symmetria', {
   getShellState: () => ipcRenderer.invoke(channels.SHELL_STATE),
 
   selectAccount: (accountId) => ipcRenderer.send(channels.SELECT_ACCOUNT, accountId),
+  retryAccount: (accountId) => ipcRenderer.send(channels.RETRY_ACCOUNT, accountId),
+
+  onAccountState: (callback) =>
+    ipcRenderer.on(channels.ACCOUNT_STATE_CHANGED, (_event, accountId, state) => callback(accountId, state)),
 
   onActiveAccount: (callback) =>
     ipcRenderer.on(channels.ACTIVE_ACCOUNT, (_event, accountId) => callback(accountId)),

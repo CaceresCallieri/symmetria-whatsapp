@@ -123,6 +123,15 @@ channels and the window-control buttons, which had no other caller.
 - **One session partition per account** — `persist:account-<id>` gives each
   account isolated cookies, storage and login state. It is the direct
   equivalent of the `QWebEngineProfile` arrangement, with less ceremony.
+- **Account startup never waits for another account's navigation.** A stalled
+  `loadURL` can remain pending before it commits any URL. Waiting for that
+  promise once left the laptop with one blank view and no second account for
+  39 hours. Each account now has a 30-second load deadline and three automatic
+  retries, delayed by 2, 5 and 15 seconds. The shell keeps the selected account's
+  loading or error screen visible until its document finishes loading. The
+  Retry button starts a new retry budget. Browser lifecycle events determine
+  readiness; no WhatsApp markup is inspected. This does not detect a WhatsApp
+  application failure after its document finishes loading.
 - **All accounts stay loaded** — WhatsApp Web must stay connected to deliver
   notifications for an account you are not looking at, so switching accounts
   only re-stacks views and is therefore instant.
@@ -247,6 +256,23 @@ follow to the others.
 5. The window matches the Symmetria design language.
 
 ---
+
+## Startup diagnostics and recovery
+
+`<userData>/logs/application.log` records startup, the Electron version and each
+account's load transitions. The logger rotates at 1 MiB and keeps one previous
+file. Desktop launchers can discard stdout and stderr, so those streams alone
+are not sufficient evidence. The original navigation hang had no retained log;
+its browser or network trigger remains unknown. Retrying the navigation
+restored both existing account sessions without clearing storage.
+
+`npm test` covers a permanently pending navigation, isolation between accounts,
+bounded retries, late completions, crashes and timer cleanup.
+`npm run verify:loading` checks the real Electron timeout and Retry button via
+DevTools request interception. Run it with a disposable profile and
+`--remote-debugging-port=9222`. It refuses profiles with a logged-in account.
+This check reloads account pages, so run `verify:keyboard` first or restart the
+app before checking the keyboard layer again.
 
 ## Open questions
 

@@ -24,9 +24,11 @@ module.exports = {
   UNREAD_CHANGED: 'symmetria:unread-changed',
   ACCOUNT_AVATAR_CHANGED: 'symmetria:account-avatar-changed',
   ACTIVE_ACCOUNT: 'symmetria:active-account',
+  ACCOUNT_STATE_CHANGED: 'symmetria:account-state-changed',
   DOWNLOAD: 'symmetria:download',
 
   // shell renderer -> main
   SHELL_STATE: 'symmetria:shell-state',
   SELECT_ACCOUNT: 'symmetria:select-account',
+  RETRY_ACCOUNT: 'symmetria:retry-account',
 }

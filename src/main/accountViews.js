@@ -12,23 +12,20 @@ const { createAccountSession, WHATSAPP_ORIGIN } = require('./accountSession')
 const { attachExtensions, loadSurfingkeys } = require('./extensions')
 const { openExternalSafely } = require('./externalLinks')
 const { accountViewBounds } = require('./layout')
+const { AccountLoading } = require('./accountLoading')
 
 const ACCOUNT_PRELOAD = path.resolve(__dirname, '../preload/account.js')
-
-// A crashed renderer is reloaded, but only a few times -- a view that crashes
-// on every load would otherwise spin forever.
-const MAX_CRASH_RELOADS = 3
 
 class AccountViews {
   /**
    * @param {Electron.BrowserWindow} window
    * @param {(event: object) => void} onDownload
-   * @param {(event: object) => void} [onStatus]  surfaced to the shell as a toast
+   * @param {(accountId: string, state: object) => void} [onState]
    */
-  constructor(window, onDownload, onStatus = () => {}) {
+  constructor(window, onDownload, onState = () => {}) {
     this.window = window
     this.onDownload = onDownload
-    this.onStatus = onStatus
+    this.onState = onState
     this.viewsByAccountId = new Map()
     this.activeAccountId = null
   }
@@ -59,6 +56,10 @@ class AccountViews {
     // support is per-session, so loading it once globally would not reach here.
     extensions.addTab(view.webContents, this.window)
     await loadSurfingkeys(accountSession)
+    if (this.window.isDestroyed()) {
+      view.webContents.close()
+      throw new Error('the window closed during account setup')
+    }
 
     // WhatsApp opens shared links with target=_blank. A chat client should hand
     // those to the real browser rather than navigate away from the inbox, and
@@ -85,64 +86,54 @@ class AccountViews {
       openExternalSafely(url)
     })
 
-    this.attachRecovery(view, account)
-
     view.setVisible(false)
     this.window.contentView.addChildView(view)
-    this.viewsByAccountId.set(account.id, { view, extensions })
-
-    // A failed load must not take the other accounts down with it. The view is
-    // kept either way: a blank view that can be reloaded beats no view at all,
-    // and the startup loop keeps going.
-    try {
-      await view.webContents.loadURL(WHATSAPP_ORIGIN)
-    } catch (error) {
-      console.error(`[views] ${account.id} failed to load: ${error.message}`)
-      this.onStatus({ accountId: account.id, message: `${account.name} failed to load` })
-    }
+    const loading = new AccountLoading(view.webContents, WHATSAPP_ORIGIN, (state) => {
+      console.info(`[views] ${account.id}: ${state.status}${state.message ? ` — ${state.message}` : ''}`)
+      this.updateVisibility()
+      this.onState(account.id, state)
+    })
+    this.viewsByAccountId.set(account.id, { view, extensions, loading })
+    loading.load()
 
     this.layout()
     return view
   }
 
-  /** Reloads a view whose renderer crashed or whose load failed. */
-  attachRecovery(view, account) {
-    let crashReloads = 0
+  stateFor(accountId) {
+    return this.viewsByAccountId.get(accountId)?.loading.state || null
+  }
 
-    view.webContents.on('render-process-gone', (_event, details) => {
-      if (crashReloads >= MAX_CRASH_RELOADS) {
-        console.error(`[views] ${account.id} crashed ${crashReloads} times, not reloading again`)
-        this.onStatus({ accountId: account.id, message: `${account.name} keeps crashing` })
-        return
-      }
-      crashReloads += 1
-      console.error(`[views] ${account.id} renderer gone (${details.reason}), reloading`)
-      view.webContents.reload()
-    })
-
-    view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, url, isMainFrame) => {
-      // -3 is ERR_ABORTED, which Chromium reports for ordinary navigation
-      // that was superseded. It is not a failure worth reporting.
-      if (!isMainFrame || errorCode === -3) return
-      console.error(`[views] ${account.id} load failed (${errorCode} ${errorDescription}): ${url}`)
-      this.onStatus({ accountId: account.id, message: `${account.name} is offline` })
-    })
+  retry(accountId) {
+    this.viewsByAccountId.get(accountId)?.loading.retry()
   }
 
   show(accountId) {
-    if (!this.viewsByAccountId.has(accountId)) return
+    if (!this.viewsByAccountId.has(accountId)) return false
     this.activeAccountId = accountId
+    this.updateVisibility()
+    this.layout()
+    return true
+  }
 
-    for (const [id, { view }] of this.viewsByAccountId) {
-      const isActive = id === accountId
+  updateVisibility() {
+    for (const [id, { view, loading }] of this.viewsByAccountId) {
+      const isActive = id === this.activeAccountId && loading.state.status === 'ready'
+      const wasVisible = view.getVisible()
       view.setVisible(isActive)
-      if (isActive) {
+      if (isActive && !wasVisible) {
         this.window.contentView.addChildView(view) // re-stack on top
         view.webContents.focus()
       }
     }
+  }
 
-    this.layout()
+  destroy() {
+    for (const { view, loading } of this.viewsByAccountId.values()) {
+      loading.dispose()
+      if (!view.webContents.isDestroyed()) view.webContents.close()
+    }
+    this.viewsByAccountId.clear()
   }
 
   /** The account a given webContents belongs to, or null if it is not a view. */

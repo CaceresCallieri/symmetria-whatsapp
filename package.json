@@ -10,6 +10,7 @@
     "start": "bin/symmetria-whatsapp",
     "test": "node --test",
     "verify:keyboard": "node scripts/verify-keyboard-layer.js",
+    "verify:loading": "node scripts/verify-account-loading.js",
     "verify:notifications": "node scripts/verify-notification-avatar.js",
     "verify:avatars": "node scripts/verify-account-avatar.js",
     "build:extension": "node scripts/build-surfingkeys.js",

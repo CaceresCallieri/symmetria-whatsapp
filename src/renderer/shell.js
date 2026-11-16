@@ -8,6 +8,8 @@
 // Hyprland moves, resizes and closes it.
 
 const accountButtonsById = new Map()
+const accountStates = new Map()
+let activeAccountId = null
 
 // Published by the main process in the shell state; see src/main/shortcuts.js.
 let maxDigitShortcuts = 0
@@ -104,10 +106,26 @@ function setActiveAccount(accountId) {
     if (isActive) matched = true
     button.setAttribute('aria-current', String(isActive))
   }
-  // Only retire the placeholder once an account is genuinely on screen.
-  // Hiding it for an unknown account would leave a blank window with no
-  // explanation of what went wrong.
-  if (matched) document.getElementById('placeholder').style.display = 'none'
+  if (matched) activeAccountId = accountId
+  renderAccountStatus()
+}
+
+function setAccountState(accountId, state) {
+  accountStates.set(accountId, state)
+  const entry = accountButtonsById.get(accountId)
+  if (entry) entry.button.dataset.status = state?.status || 'loading'
+  renderAccountStatus()
+}
+
+function renderAccountStatus() {
+  const state = accountStates.get(activeAccountId)
+  const entry = accountButtonsById.get(activeAccountId)
+  const placeholder = document.getElementById('placeholder')
+  placeholder.hidden = Boolean(entry) && state?.status === 'ready'
+  document.getElementById('placeholder-message').textContent = entry
+    ? `${entry.button.getAttribute('aria-label')}: ${state?.message || 'Connecting to WhatsApp…'}`
+    : 'Loading accounts…'
+  document.getElementById('retry-account').hidden = !entry || state?.status !== 'error'
 }
 
 function setUnread(accountId, unreadCount) {
@@ -139,6 +157,13 @@ async function start() {
 
   const sidebar = document.getElementById('sidebar')
   state.accounts.forEach((account, index) => sidebar.append(buildAccountButton(account, index)))
+  for (const [accountId, accountState] of Object.entries(state.accountStates || {})) {
+    setAccountState(accountId, accountState)
+  }
+  if (state.activeAccountId) setActiveAccount(state.activeAccountId)
+  document.getElementById('retry-account').addEventListener('click', () => {
+    if (activeAccountId) window.symmetria.retryAccount(activeAccountId)
+  })
 
   if (!state.keyboardNavigationAvailable) {
     document.getElementById('placeholder-message').textContent =
@@ -146,6 +171,7 @@ async function start() {
   }
 
   window.symmetria.onActiveAccount(setActiveAccount)
+  window.symmetria.onAccountState(setAccountState)
   window.symmetria.onUnread(setUnread)
   // Arrives once the account's WhatsApp has booted far enough to know its own
   // profile picture, which is after this sidebar is already on screen.

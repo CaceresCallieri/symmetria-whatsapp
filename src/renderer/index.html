@@ -19,10 +19,12 @@
          duplicate what the compositor already does. -->
     <nav id="sidebar" aria-label="Accounts"></nav>
 
-    <!-- Sits behind the account views, so it is only visible in the gap before
-         the first account has finished loading. -->
-    <div id="placeholder">
-      <p id="placeholder-message">Loading accounts…</p>
+    <!-- Account views stay hidden during startup and failed loads. -->
+    <div id="placeholder" role="status" aria-live="polite">
+      <div>
+        <p id="placeholder-message">Loading accounts…</p>
+        <button id="retry-account" type="button" hidden>Retry</button>
+      </div>
     </div>
 
     <div id="toast" role="status" aria-live="polite"></div>
