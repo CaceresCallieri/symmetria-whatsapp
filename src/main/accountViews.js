@@ -8,7 +8,7 @@
 const path = require('node:path')
 const { WebContentsView } = require('electron')
 
-const { createAccountSession, WHATSAPP_ORIGIN } = require('./accountSession')
+const { createAccountSession, isWhatsAppOrigin, WHATSAPP_ORIGIN } = require('./accountSession')
 const { attachExtensions, loadSurfingkeys } = require('./extensions')
 const { openExternalSafely } = require('./externalLinks')
 const { accountViewBounds } = require('./layout')
@@ -74,14 +74,7 @@ class AccountViews {
     // Notification shim. A top-level navigation to any other origin would
     // inherit all of it, so off-origin navigation leaves for the browser.
     view.webContents.on('will-navigate', (event, url) => {
-      let origin
-      try {
-        ;({ origin } = new URL(url))
-      } catch {
-        event.preventDefault()
-        return
-      }
-      if (origin === WHATSAPP_ORIGIN) return
+      if (isWhatsAppOrigin(url)) return
       event.preventDefault()
       openExternalSafely(url)
     })
@@ -92,7 +85,7 @@ class AccountViews {
       console.info(`[views] ${account.id}: ${state.status}${state.message ? ` — ${state.message}` : ''}`)
       this.updateVisibility()
       this.onState(account.id, state)
-    })
+    }, { acceptsNavigation: isWhatsAppOrigin })
     this.viewsByAccountId.set(account.id, { view, extensions, loading })
     loading.load()
 

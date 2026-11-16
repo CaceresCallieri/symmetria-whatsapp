@@ -7,6 +7,7 @@ class AccountLoading {
   constructor(webContents, url, onState, {
     loadTimeout = LOAD_TIMEOUT_MILLISECONDS,
     retryDelays = RETRY_DELAYS_MILLISECONDS,
+    acceptsNavigation = () => true,
   } = {}) {
     this.webContents = webContents
     this.url = url
@@ -19,8 +20,11 @@ class AccountLoading {
     this.disposed = false
     this.listeners = {
       'did-finish-load': () => this.ready(),
-      'did-start-navigation': (_event, _url, isInPlace, isMainFrame) => {
-        if (isMainFrame && !isInPlace && this.state.status !== 'loading') this.begin()
+      'did-start-navigation': (_event, navigationUrl, isInPlace, isMainFrame) => {
+        // Electron emits this before will-navigate, even when the origin guard
+        // cancels the request. That canceled request never finishes or fails.
+        // Use the same policy as the guard so external links keep the inbox visible.
+        if (isMainFrame && !isInPlace && acceptsNavigation(navigationUrl) && this.state.status !== 'loading') this.begin()
       },
       'did-fail-load': (_event, code, description, _url, isMainFrame) => {
         // ERR_ABORTED is also emitted when stop() cancels a timed-out load.

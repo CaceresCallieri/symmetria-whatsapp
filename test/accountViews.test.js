@@ -26,7 +26,11 @@ function fixture(t) {
   const directory = path.resolve(__dirname, '../src/main')
   const dependencies = {
     electron: { WebContentsView },
-    './accountSession': { createAccountSession: () => ({}), WHATSAPP_ORIGIN: 'https://web.whatsapp.com' },
+    './accountSession': {
+      createAccountSession: () => ({}),
+      isWhatsAppOrigin: url => new URL(url).origin === 'https://web.whatsapp.com',
+      WHATSAPP_ORIGIN: 'https://web.whatsapp.com',
+    },
     './extensions': { attachExtensions: () => ({ addTab() {} }), loadSurfingkeys: async () => {} },
     './externalLinks': { openExternalSafely() {} },
   }
@@ -80,4 +84,21 @@ test('a failed account exposes recovery without replacing another account', asyn
   assert.equal(work.webContents.loadURL.mock.callCount(), 2)
   work.webContents.emit('did-finish-load')
   assert.equal(work.getVisible(), true)
+})
+
+test('a canceled external navigation preserves the loaded account and its visibility', async t => {
+  const manager = fixture(t)
+  const personal = await manager.create({ id: 'personal' })
+  personal.webContents.emit('did-finish-load')
+  manager.show('personal')
+  const event = { preventDefault: t.mock.fn() }
+  // Electron starts navigation before the existing origin guard cancels it.
+  personal.webContents.emit('did-start-navigation', {}, 'https://example.com', false, true)
+  personal.webContents.emit('will-navigate', event, 'https://example.com')
+  assert.equal(event.preventDefault.mock.callCount(), 1)
+  assert.equal(manager.stateFor('personal').status, 'ready')
+  assert.equal(personal.getVisible(), true)
+  personal.webContents.emit('did-start-navigation', {}, 'https://web.whatsapp.com/', false, true)
+  assert.equal(manager.stateFor('personal').status, 'loading')
+  assert.equal(personal.getVisible(), false)
 })

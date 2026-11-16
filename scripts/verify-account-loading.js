@@ -35,7 +35,7 @@ async function main() {
     const snapshot = () => evaluateJson(shell, `window.symmetria.getShellState().then(JSON.stringify)`)
     const state = await until(snapshot, value =>
       value.accounts.length >= 2 && value.accounts.every(account => value.accountStates[account.id]?.status === 'ready'))
-    const pages = whatsAppPages(targets)
+    const pages = whatsAppPages(await listTargets(port))
     assert.equal(pages.length, state.accounts.length, 'every account must have its own page')
     for (const target of pages) {
       const page = await open(target)
